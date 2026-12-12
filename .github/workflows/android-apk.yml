@@ -61,21 +61,6 @@ jobs:
           set +o pipefail
           yes | sdkmanager --licenses
 
-      - name: Install required Android SDK packages
-        timeout-minutes: 10
-        run: |
-          if [ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]; then
-            sdkmanager "platforms;android-37"
-          else
-            echo "Android API 37 already installed"
-          fi
-
-          if [ ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" ]; then
-            sdkmanager "build-tools;36.0.0"
-          else
-            echo "Build tools 36.0.0 already installed"
-          fi
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -91,6 +76,27 @@ jobs:
           fi
 
           pnpm exec cap sync android
+
+      - name: Install required Android SDK dynamically
+        timeout-minutes: 10
+        run: |
+          echo "Capacitor Android configuration:"
+          cat android/variables.gradle
+
+          COMPILE_SDK=$(sed -nE 's/^[[:space:]]*compileSdkVersion[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' android/variables.gradle)
+
+          if [ -z "$COMPILE_SDK" ]; then
+            echo "Unable to determine compile SDK version"
+            exit 1
+          fi
+
+          echo "Required Android API: $COMPILE_SDK"
+
+          if [ ! -f "$ANDROID_HOME/platforms/android-$COMPILE_SDK/android.jar" ]; then
+            sdkmanager "platforms;android-$COMPILE_SDK"
+          else
+            echo "Android API $COMPILE_SDK already installed"
+          fi
 
       - name: Apply CHAAL launcher icons
         run: |
