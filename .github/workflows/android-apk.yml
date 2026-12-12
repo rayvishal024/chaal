@@ -8,11 +8,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: chaal-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     name: Build installable debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 35
+
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -34,11 +39,17 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Verify preinstalled Android SDK
+        run: |
+          echo "Android SDK: $ANDROID_HOME"
+          sdkmanager --version
 
-      - name: Install Android 17 API 37
-        run: sdkmanager 'platforms;android-37' 'build-tools;36.0.0'
+      - name: Install required Android SDK packages
+        timeout-minutes: 10
+        run: |
+          sdkmanager \
+            "platforms;android-37" \
+            "build-tools;36.0.0"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -50,7 +61,9 @@ jobs:
 
       - name: Generate Android project and sync assets
         run: |
-          pnpm exec cap add android
+          if [ ! -d android ]; then
+            pnpm exec cap add android
+          fi
           pnpm exec cap sync android
 
       - name: Apply CHAAL launcher icons
@@ -61,15 +74,23 @@ jobs:
             find "$target" -maxdepth 1 -name 'ic_launcher*.webp' -delete
             cp "android-icons/mipmap-$density/"*.png "$target/"
           done
-          cp android-icons/mipmap-anydpi-v26/*.xml android/app/src/main/res/mipmap-anydpi-v26/
-          cp android-icons/values/chaal_icon_background.xml android/app/src/main/res/values/
 
+          mkdir -p android/app/src/main/res/mipmap-anydpi-v26
+
+          cp android-icons/mipmap-anydpi-v26/*.xml \
+            android/app/src/main/res/mipmap-anydpi-v26/
+
+          cp android-icons/values/chaal_icon_background.xml \
+            android/app/src/main/res/values/
+
+      - name: Setup Gradle and caching
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Build installable APK
+        working-directory: android
         run: |
-          cd android
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon assembleDebug --stacktrace
 
       - name: Upload CHAAL APK
         uses: actions/upload-artifact@v4
